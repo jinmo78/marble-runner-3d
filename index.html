@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070621" />
+    <link rel="icon" href="data:," />
+    <title>Marble Runner • Arcade</title>
+  </head>
+  <body data-screen="title">
+    <canvas id="game" aria-label="Marble Runner 3D 레이싱 트랙"></canvas>
+    <div class="vignette"></div>
+    <main id="lobby">
+      <section id="home">
+        <h1 class="wordmark">MARBLE <span>RUNNER</span></h1>
+        <div class="mode-label">SELECT MODE</div>
+        <div class="modes">
+          <button data-mode="stage">
+            <svg viewBox="0 0 32 32"><path d="M5 28V5c8-5 14 5 22 0v15c-8 5-14-5-22 0"/><path fill="currentColor" stroke="none" d="M5 5q3-2 7 0v7l-7-1zm7 7 8 2v7l-8-2zm8-5q4 1 7-2v8l-7 1z"/></svg>
+            <span>STAGE MODE<small>5개 트랙 순차 도전</small></span>
+          </button>
+          <button data-mode="time">
+            <svg viewBox="0 0 32 32"><circle cx="16" cy="18" r="11.5"/><path d="M13 2h6m-3 0v4m8 3 2.5-2.5M16 11v7l4 2"/></svg>
+            <span>TIME ATTACK<small>트랙 선택 · 최고 기록 도전</small></span>
+          </button>
+          <button data-mode="endless">
+            <svg viewBox="0 0 32 32"><path stroke-width="3" d="M16 16C11 7 2 7 2 16s9 9 14 0 14-9 14 0-9 9-14 0Z"/></svg>
+            <span>ENDLESS MODE<small id="longest">무한 주행 · 최고 거리 도전</small></span>
+          </button>
+        </div>
+        <div class="hints"><kbd>↑</kbd><kbd>↓</kbd> 선택 <kbd>ENTER</kbd> 시작</div>
+      </section>
+      <section id="select" hidden>
+        <button id="back">‹ &nbsp; 메인 타이틀</button>
+        <h2>TIME <span>ATTACK</span></h2>
+        <div id="cards"></div>
+      </section>
+    </main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 64 46" fill="currentColor" aria-hidden="true">
+          <path d="M3 16h25l-4 5H0zm5 10h14l-1 4H5zm8 8h8l1 4H13z"/>
+          <circle cx="42" cy="23" r="18" fill="none" stroke="currentColor" stroke-width="4"/>
+          <path d="M25 26Q38 28 56 11M29 34Q46 34 60 18" stroke="currentColor" stroke-width="4" fill="none"/>
+        </svg>
+        <div>
+          <h1>MARBLE <span>RUNNER</span></h1>
+          <div class="track-name"><b></b><span></span></div>
+        </div>
+      </div>
+      <section class="stats" aria-label="주행 기록">
+        <div class="stat">
+          <svg class="gold" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+            <path d="m16 1 12 14-12 16L4 15Z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="m16 6 7 9-7 10-7-10Z"/>
+          </svg>
+          <div><small>SCORE</small><strong id="score">000000</strong></div>
+        </div>
+        <div class="stat">
+          <svg class="pink" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="18" r="11.5"/><path d="M13 2h6m-3 0v4m8 3 2.5-2.5M16 11v7l4 2"/>
+          </svg>
+          <div><small id="metric">TIME</small><strong id="time">00:00.00</strong></div>
+        </div>
+        <div class="stat">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M5 26a14 14 0 1 1 22 0H5ZM16 20l7-9M6 18h2m2-8 1 2m5-5v2m9 9h1"/><circle cx="16" cy="20" r="1"/>
+          </svg>
+          <div><small>SPEED</small><strong id="speed">0</strong> <em>km/h</em></div>
+        </div>
+      </section>
+      <nav aria-label="게임 설정">
+        <button id="sound" aria-label="소리 끄기" title="소리 켜기/끄기 (M)">
+          <svg viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5Z"/><path class="waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="mute" d="m16 9 6 6m0-6-6 6"/></svg>
+        </button>
+        <button id="pause" aria-label="일시 정지" title="일시 정지 (Esc)">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>
+        </button>
+      </nav>
+      <div id="best"></div>
+    </header>
+    <div id="pickup" aria-hidden="true">+100</div>
+    <div id="progress" hidden><b></b></div>
+    <footer>
+      <div class="keys">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span>
+        <span><kbd>SPACE</kbd> 점프</span>
+        <span><kbd>R</kbd> 재시작</span>
+      </div>
+      <div class="touch">
+        <div id="touch-hint">화면을 터치해 출발<span>좌우로 조향 · 아래로 제동</span></div>
+        <button id="jump">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg>
+          점프
+        </button>
+      </div>
+    </footer>
+    <dialog aria-labelledby="title">
+      <small id="stage"></small>
+      <h2 id="title"></h2>
+      <p id="result"></p>
+      <button id="action"></button>
+      <button class="secondary" id="reselect">트랙 선택</button>
+      <button class="secondary" id="to-title">메인 타이틀</button>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
