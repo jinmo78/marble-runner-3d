@@ -10,6 +10,23 @@ const sound = $('#sound')
 const hint = $('#touch-hint')
 let audio, muted = false, count = 0, record
 
+if (import.meta.env.MODE === 'pages') {
+  const install = $('#install')
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault()
+    install.hidden = false
+    install.onclick = () => {
+      install.hidden = true
+      install.onclick = null
+      event.prompt()
+    }
+  })
+  window.addEventListener('appinstalled', () => {
+    install.hidden = true
+    install.onclick = null
+  })
+}
+
 function play(notes) {
   if (muted || !audio) return
   notes.forEach((hz, index) => {

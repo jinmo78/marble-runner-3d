@@ -72,6 +72,9 @@ button {
 }
 button:hover, button:focus-visible, button:active { color: var(--cyan); border-color: var(--cyan); background: #152543; }
 button svg { width: 22px; }
+body:not([data-screen="title"]) #install { display: none; }
+#install { width: auto; padding: 0 14px; gap: 7px; color: var(--cyan); font-size: 14px; }
+#install svg { width: 18px; }
 #sound:not(.off) .mute, #sound.off .waves { display: none; }
 #pickup { pointer-events: none; position: fixed; top: 52%; left: 50%; opacity: 0; text-shadow: 0 0 12px #ff932e; font-size: 32px; }
 #progress { pointer-events: none; height: 3px; background: #433960; position: fixed; bottom: 0; width: 100%; }
