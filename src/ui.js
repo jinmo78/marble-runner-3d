@@ -1,6 +1,7 @@
 import { tracks } from './course.js'
 import { best } from './records.js'
 import { backdrop } from './skyline.js'
+import { createTilt } from './tilt.js'
 
 const $ = selector => document.querySelector(selector)
 const score = $('#score'), time = $('#time'), speed = $('#speed')
@@ -137,8 +138,10 @@ export function showMenu(state, race) {
   if (clear) result += '\n축하합니다! 모든 트랙을 완주했습니다.'
   $('#result').textContent = result
   $('#action').textContent = paused ? '계속하기  (Esc)' : race.nextTrack !== null ? 'NEXT TRACK  ›' : '다시 시작  (R)'
+  $('#controls').hidden = !paused
   $('#reselect').hidden = race.mode !== 'time'
   dialog.showModal()
+  $('#action').focus()
 }
 
 export function controls({ enter, start, pause, restart, escape, action }) {
@@ -189,11 +192,32 @@ export function controls({ enter, start, pause, restart, escape, action }) {
   window.addEventListener('keyup', event => held.delete(event.code))
   const canvas = $('#game')
   let drag = null, touchStart = false
+  const control = $('#control'), notice = $('#sensor-notice')
+  let noticeTimer
+  const tilt = createTilt(window, (mode, message) => {
+    const active = mode === 'tilt'
+    drag = null
+    control.setAttribute('aria-pressed', String(active))
+    $('#control-info').textContent = message || (mode === 'checking' ? '센서 확인 중…' :
+      active ? '좌우로 기울여 조향 · 화면 탭으로 점프' : '기울기 조작을 켜려면 위 버튼을 누르세요.')
+    $('#jump').hidden = active
+    hint.firstChild.nodeValue = active ? '화면을 탭해 출발 · 점프' : '화면을 터치해 출발'
+    hint.querySelector('span').textContent = active ? '좌우 기울기로 조향' : '좌우로 조향 · 아래로 제동'
+    clearTimeout(noticeTimer)
+    notice.textContent = dialog.open ? '' : message
+    if (notice.textContent) noticeTimer = setTimeout(() => { notice.textContent = '' }, 4000)
+  })
+  control.onclick = () => tilt.toggle()
   canvas.onpointerdown = event => {
-    if (event.pointerType === 'mouse' || drag || dialog.open || document.body.dataset.screen !== 'play') return
+    if (drag || dialog.open || document.body.dataset.screen !== 'play') return
+    if (event.pointerType === 'mouse' && !tilt.active) return
     unlock()
-    canvas.setPointerCapture(event.pointerId)
     touchStart = true
+    if (tilt.active) {
+      jump = true
+      return
+    }
+    canvas.setPointerCapture(event.pointerId)
     drag = {
       id: event.pointerId, left: event.clientX, top: event.clientY,
       range: Math.min(92, Math.min(innerWidth, innerHeight) * 0.21),
@@ -241,10 +265,20 @@ export function controls({ enter, start, pause, restart, escape, action }) {
   sound.onclick = toggleSound
   const down = (a, b) => Number(held.has(a) || held.has(b))
   return {
+    begin() { tilt.begin() },
+    resume() { tilt.center() },
+    stop() {
+      tilt.stop()
+      clearTimeout(noticeTimer)
+      notice.textContent = ''
+    },
     clear() { jump = touchStart = false; drag = null; held.clear() },
-    read() {
+    read(ready) {
+      if (ready && touchStart) tilt.center()
+      const keyboard = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
       const input = {
-        x: drag?.x ?? (down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')),
+        tilt: tilt.active,
+        x: tilt.active ? (ready ? 0 : tilt.x) : (drag?.x ?? keyboard),
         forward: down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'),
         jump, touchStart, brake: drag?.brake ?? 0,
       }

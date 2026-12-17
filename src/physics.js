@@ -56,7 +56,7 @@ export function createRace(mode = 'stage', index = 0) {
   let collected = 0, distance = 0, boostUntil = 0
   let time = 0, grace = 0.09, jumpBuffer = 0, status = 'ready'
   let cruise = false
-  function update({ x = 0, forward = 0, jump = false, touchStart = false, brake = 0 }) {
+  function update({ x = 0, forward = 0, jump = false, touchStart = false, brake = 0, tilt = false }) {
     if (touchStart) cruise = true
     if (cruise && !forward) forward = 1
     if (status === 'ready' && (x || forward || jump)) status = 'running'
@@ -74,9 +74,10 @@ export function createRace(mode = 'stage', index = 0) {
     const steer = (delta, gain, limit) => Math.max(-limit, Math.min(limit, delta * gain))
     const grip = track.friction ? 0.55 : 1
     const centering = cruise && !x
-    const lateralGain = (centering ? 16 : 9) * grip
-    const lateralLimit = (centering ? 60 : 42) * grip
-    ball.force.x = steer(x * 9 - v.x, grounded ? lateralGain : 2, grounded ? lateralLimit : 13)
+    const lateralLimit = grounded ? (centering ? 60 : 42) * grip : 13
+    const lateralGain = grounded ? (centering ? 16 : 9) * grip : 2
+    // Full tilt reaches the force limit at 25°, not halfway through the range.
+    ball.force.x = steer(x * 9 - v.x, tilt && x ? lateralLimit / 9 : lateralGain, lateralLimit)
     const pace = endless ? 17 + Math.min(distance / 125, 12) + forward * 2 : forward * 20
     const target = (time < boostUntil ? Math.max(0, pace) + 9 : pace) * (1 - brake)
     const gain = brake > 0 ? 4 + 10 * brake : target ? 4 : 1.2 * grip

@@ -184,6 +184,29 @@ body:not([data-screen="play"]) header { display: flex; justify-content: flex-end
 dialog { max-height: 94dvh; touch-action: pan-y; }
 dialog .secondary { margin-top: 10px; background: #121334; border-color: #615e8a; color: white; }
 dialog .secondary:hover { color: var(--cyan); border-color: var(--cyan); }
+#control { gap: 8px; color: #9a9bbb; }
+#control[aria-pressed="false"] b:first-child,
+#control[aria-pressed="true"] b:last-child { color: var(--cyan); }
+#control-info, #sensor-notice { font-size: 13px; line-height: 1.5; color: #d4d5f5; }
+#control-info { margin-top: 8px; }
+#sensor-notice:not(:empty) {
+  position: fixed;
+  pointer-events: none;
+  top: 35%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 400px);
+  background: #0b0928ed;
+  border: 1px solid var(--cyan);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+}
+@media (max-height: 430px) {
+  dialog:has(#controls:not([hidden])) { padding: 10px; }
+  dialog #control, dialog #action, dialog .secondary { height: 36px; margin-block: 5px; }
+  dialog #result { font-size: 13px; line-height: 1.3; }
+}
 
 #lobby {
   position: fixed;

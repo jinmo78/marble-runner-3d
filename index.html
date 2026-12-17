@@ -102,10 +102,17 @@
         </button>
       </div>
     </footer>
+    <div id="sensor-notice" role="status"></div>
     <dialog aria-labelledby="title">
       <small id="stage"></small>
       <h2 id="title"></h2>
       <p id="result"></p>
+      <div id="controls" hidden>
+        <button id="control" class="secondary" aria-label="기울기 조작" aria-pressed="false">
+          CONTROL: <b>TOUCH</b> / <b>TILT</b>
+        </button>
+        <div id="control-info" role="status"></div>
+      </div>
       <button id="action"></button>
       <button class="secondary" id="reselect">트랙 선택</button>
       <button class="secondary" id="to-title">메인 타이틀</button>

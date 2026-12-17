@@ -15,6 +15,8 @@ function enter(next, mode = 'title', index = 0) {
   input.clear()
   showMenu(null)
   screen = next
+  if (screen === 'play') input.begin()
+  else input.stop()
   elapsed = savedAt = 0
   race = createRace(mode, index)
   showScreen(screen, race)
@@ -43,6 +45,7 @@ function escape() {
   if (screen === 'play') return pause()
   if (screen !== 'paused') return
   screen = 'play'
+  input.resume()
   last = performance.now()
   showMenu(null)
 }
@@ -69,7 +72,7 @@ function frame(now) {
   if (screen !== 'play') return
   elapsed += dt
   while (elapsed >= step) {
-    race.update(input.read())
+    race.update(input.read(race.status === 'ready'))
     elapsed -= step
   }
   if (race.endless && race.distance >= savedAt + 100) {
@@ -81,6 +84,7 @@ function frame(now) {
   if (race.status === 'won' || race.status === 'lost') {
     screen = race.status
     input.clear()
+    input.stop()
     saveRecord(race)
     showMenu(screen, race)
   }
