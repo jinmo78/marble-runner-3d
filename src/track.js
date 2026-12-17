@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { thickness } from './course.js'
+import { roadPoint, thickness } from './course.js'
 
 function paint(width, height, draw) {
   const canvas = document.createElement('canvas')
@@ -129,13 +129,44 @@ export function decal(parent, mat, x, y, z, w, d) {
   return obj
 }
 
+function curvedDeck(scene, p, material, rail, flare) {
+  const { vertices, indices, uv, rows, frame } = p.curve
+  const top = new T.BufferGeometry()
+  top.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  top.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  top.setIndex(indices)
+  top.computeVertexNormals()
+  mesh(scene, top, material, 0, 0, 0).receiveShadow = true
+
+  // Bend each continuous rail in one draw call instead of drawing a box per station.
+  function sweep(mat, lane, dy, width, height, from = p.start, to = p.end) {
+    const span = Math.max(1, to - from)
+    const steps = Math.max(1, Math.ceil(span))
+    const geo = height ? new T.BoxGeometry(width, height, span, 1, 1, steps)
+      : new T.PlaneGeometry(width, span, 1, steps).rotateX(-Math.PI / 2)
+    const pos = geo.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      const s = (from + to) / 2 - pos.getZ(i)
+      const point = roadPoint(frame(s), p.x + lane + pos.getX(i))
+      pos.setXYZ(i, point.x, p.height(s) + point.rise + dy + pos.getY(i), point.z)
+    }
+    geo.computeVertexNormals()
+    mesh(scene, geo, mat, 0, 0, 0)
+  }
+  sweep(dark, 0, -thickness / 2 - 0.06, p.width, thickness)
+  for (const side of [-1, 1]) {
+    const lane = side * (p.width / 2 - 0.07)
+    sweep(rail, lane, 0, 0.19, 0.14)
+    sweep(white, lane, 0.074, 0.065, 0.01)
+    sweep(cyan, lane + side * 0.09, -0.47, 0.06, 0.05)
+    sweep(flare, lane, 0.08, 1.15)
+  }
+}
+
 function buildDeck(scene, p, color) {
   const group = new T.Group()
-  group.position.set(...p.center)
-  group.rotation.x = p.pitch
   scene.add(group)
   const w = p.width, d = p.length
-  bar(group, dark, 0, -thickness / 2, 0, w, thickness, d)
   const repeats = Math.max(1, Math.round(d / 7))
   if (!floorMaterials.has(repeats)) {
     const map = deck.clone()
@@ -144,11 +175,19 @@ function buildDeck(scene, p, color) {
     map.anisotropy = 8
     floorMaterials.set(repeats, new T.MeshStandardMaterial({ map, roughness: 0.38, metalness: 0.22 }))
   }
-  decal(group, floorMaterials.get(repeats), 0, 0.005, 0, w, d).receiveShadow = true
   if (!railMaterials.has(color)) railMaterials.set(color, [neon(color), new T.MeshBasicMaterial({
     map: glow, color, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
   })])
   const [rail, flare] = railMaterials.get(color)
+  if (p.curve) {
+    curvedDeck(group, p, floorMaterials.get(repeats), rail, flare)
+    scene.addEventListener('removed', () => group.children.forEach(obj => obj.geometry.dispose()))
+    return
+  }
+  group.position.set(...p.center)
+  group.rotation.x = p.pitch
+  bar(group, dark, 0, -thickness / 2, 0, w, thickness, d)
+  decal(group, floorMaterials.get(repeats), 0, 0.005, 0, w, d).receiveShadow = true
   for (const side of [-1, 1]) {
     const x = side * (w / 2 - 0.07)
     bar(group, rail, x, 0, 0, 0.19, 0.14, d)
@@ -158,29 +197,66 @@ function buildDeck(scene, p, color) {
   }
 }
 
-const goalSign = new T.MeshBasicMaterial({
-  map: paint(1024, 160, ctx => {
+function sign(text) {
+  const map = paint(1024, 160, ctx => {
     ctx.fillStyle = '#110d32'
     ctx.fillRect(0, 0, 1024, 160)
     ctx.fillStyle = '#5dffeb'
     ctx.font = 'italic 900 124px sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText('G O A L', 512, 125)
+    ctx.fillText(text, 512, 125, 650)
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
       if ((i + j) % 2) continue
       ctx.fillRect(i * 40, j * 40, 40, 40)
       ctx.fillRect(864 + i * 40, j * 40, 40, 40)
     }
+  })
+  return new T.MeshBasicMaterial({ map })
+}
+const goalSign = sign('G O A L'), loopSign = sign('START / FINISH'), boostSign = sign('B O O S T')
+const startLineMat = new T.MeshBasicMaterial({
+  map: paint(512, 128, ctx => {
+    ctx.fillStyle = '#0b1028'
+    ctx.fillRect(0, 0, 512, 128)
+    for (let i = -2; i < 18; i++) {
+      ctx.fillStyle = i % 2 ? '#f4fbff' : '#1a2348'
+      ctx.beginPath()
+      ctx.moveTo(i * 36, 0)
+      ctx.lineTo(i * 36 + 48, 0)
+      ctx.lineTo(i * 36 + 20, 128)
+      ctx.lineTo(i * 36 - 28, 128)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#57faff'
+    ctx.fillRect(0, 0, 512, 7)
+    ctx.fillRect(0, 121, 512, 7)
   }),
+  transparent: true,
+  depthWrite: false,
 })
-function buildGoal(scene, goal) {
+function buildGoal(scene, part) {
+  const s = part.loop ? 0 : part.finish
+  const road = part.at(s) || part.road[0]
+  const f = part.path?.frame(s) ?? { x: 0, z: -s, y: road?.height?.(s) ?? 0, yaw: 0, pitch: 0, roll: 0 }
+  const width = road?.width ?? 11
+  const group = new T.Group()
+  // Sit on the deck; slight -Z puts the line just ahead of the spawn marble.
+  group.position.set(f.x, f.y ?? road.height(s), f.z)
+  group.rotation.set(f.pitch ?? 0, -(f.yaw ?? 0), f.roll ?? 0, 'YZX')
+  scene.add(group)
+  const gateZ = part.loop ? -1.2 : 0
+  const height = part.loop ? 8.4 : 6.4
+  const half = width / 2 - 0.55
+  decal(group, startLineMat, 0, 0.03, gateZ, width - 1.1, 2.4)
   for (const side of [-1, 1]) {
-    bar(scene, dark, side * 5.4, 5.3, -goal, 0.52, 6.6, 0.6)
-    bar(scene, cyan, side * 5.2, 5.3, -goal + 0.32, 0.14, 6.6, 0.1)
+    bar(group, dark, side * half, height / 2, gateZ, 0.42, height, 0.42)
+    bar(group, cyan, side * half, height / 2, gateZ + 0.28, 0.12, height, 0.12)
+    bar(group, cyan, side * half, 0.08, gateZ, 0.55, 0.12, 0.55)
   }
-  bar(scene, cyan, 0, 8.6, -goal, 11.4, 1.92, 0.5)
-  mesh(scene, plane, goalSign, 0, 8.6, -goal + 0.26).scale.set(11, 1.72, 1)
-  bar(scene, cyan, 0, 2.02, -goal, 11, 0.02, 0.4)
+  bar(group, dark, 0, height, gateZ, width - 0.9, 1.35, 0.42)
+  bar(group, cyan, 0, height, gateZ + 0.28, width - 1.05, 1.15, 0.12)
+  const board = mesh(group, plane, part.loop ? loopSign : goalSign, 0, height, gateZ + 0.36)
+  board.scale.set(width - 1.4, 1.2, 1)
 }
 
 function buildTrap(scene, h) {
@@ -214,46 +290,75 @@ const pool = new T.MeshBasicMaterial({
 function buildChunk(scene, part, rail) {
   const { road, hazards, cores, pads, finish, surface } = part
   road.forEach(p => buildDeck(scene, p, rail))
-  if (finish) buildGoal(scene, finish)
-  for (const s of pads) {
-    const y = part.at(s).height(s)
-    decal(scene, boostMat, 0, y + 0.02, -s, 4.4, 4)
-    decal(scene, arrowMat, 0, y + 0.04, -s, 4, 4)
-    for (const side of [-1, 1]) bar(scene, boostEdge, side * 2.2, y + 0.04, -s, 0.13, 0.06, 4)
-  }
-  for (const p of road) {
-    if (p.width < 6) continue
-    const s = p.start < 0 ? 3 : (p.start + p.end) / 2
+  if (finish != null) buildGoal(scene, part)
+  for (const s of part.checkpoints?.slice(1) ?? []) {
+    const p = part.at(s), f = p?.curve?.frame(s)
+    if (!p || !f) continue
     for (const side of [-1, 1]) {
-      const x = p.width * 0.305 * side
-      const mark = decal(scene, arrowMat, x, p.height(s) + 0.025, -s, 1.55, 2.8)
-      mark.rotation.x += p.pitch
+      const point = roadPoint(f, side * (p.width / 2 - 0.35))
+      bar(scene, cyan, point.x, p.height(s) + point.rise + 0.35, point.z, 0.12, 0.7, 0.12)
+    }
+  }
+  for (const s of pads) {
+    const p = part.at(s), f = p.curve?.frame(s)
+    const pad = new T.Group()
+    pad.position.set(f?.x ?? 0, p.height(s), f?.z ?? -s)
+    pad.rotation.set(f?.pitch ?? p.pitch, -(f?.yaw ?? 0), f?.roll ?? 0, 'YZX')
+    scene.add(pad)
+    decal(pad, boostMat, 0, 0.02, 0, 4.8, 4.4)
+    decal(pad, arrowMat, 0, 0.04, 0, 4.2, 4.2)
+    for (const side of [-1, 1]) {
+      bar(pad, boostEdge, side * 2.35, 0.04, 0, 0.14, 0.07, 4.4)
+      bar(pad, dark, side * (p.width / 2 + 0.2), 1.2, 0, 0.28, 2.4, 0.28)
+      bar(pad, boostEdge, side * (p.width / 2 + 0.2), 2.15, 0.12, 0.08, 0.08, 0.08)
+      const board = mesh(pad, plane, boostSign, side * (p.width / 2 + 0.22), 1.6, 0)
+      board.scale.set(1.9, 0.72, 1)
+      board.rotation.y = Math.PI
     }
   }
   for (const p of road) {
     if (p.width < 6) continue
+    const count = p.curve ? Math.ceil(p.length / 14) : 1
+    for (let i = 0; i < count; i++) {
+      const s = p.start < 0 ? 3 : p.start + (p.end - p.start) * (i + 0.5) / count
+      const f = p.curve?.frame(s)
+      for (const side of [-1, 1]) {
+        const lane = p.x + p.width * 0.305 * side
+        const point = f ? roadPoint(f, lane) : { x: lane, z: -s, rise: 0 }
+        const mark = decal(scene, arrowMat, point.x, p.height(s) + point.rise + 0.035, point.z, 1.55, 2.8)
+        mark.rotation.set(p.pitch - Math.PI / 2, -(f?.yaw ?? 0), f?.roll ?? 0, 'YZX')
+      }
+    }
+    if (part.loop) continue
     const s = p.end - 1.5
+    const f = p.curve?.frame(s)
     for (const side of [-1, 1]) {
-      const x = (p.width / 2 + 0.22) * side, y = p.height(s)
-      bar(scene, dark, x, y + 0.95, -s, 0.44, 3.1, 0.52)
-      bar(scene, cyan, x, y + 1.28, -s + 0.27, 0.14, 2.2, 0.04)
+      const lane = p.x + (p.width / 2 + 0.22) * side
+      const { x, z, rise } = f ? roadPoint(f, lane) : { x: lane, z: -s, rise: 0 }
+      const y = p.height(s) + rise
+      bar(scene, dark, x, y + 0.95, z, 0.44, 3.1, 0.52)
+      bar(scene, cyan, x, y + 1.28, z + 0.27, 0.14, 2.2, 0.04)
       const light = halo(0x00ddff, 2.3)
-      light.position.set(x, y + 2.3, -s + 0.3)
+      light.position.set(x, y + 2.3, z + 0.3)
       scene.add(light)
     }
   }
 
   const traps = hazards.map(h => buildTrap(scene, h))
-  const items = cores.map(({ s, x, y }) => {
+  const items = cores.map(({ s, lane, x, y, z }) => {
     const group = new T.Group()
-    group.position.set(x, y, -s)
+    group.position.set(x, y, z)
     scene.add(group)
     const crystal = mesh(group, gem, gold, 0, 0, 0)
     crystal.scale.y = 1.3
     crystal.add(new T.LineSegments(edge, outline))
     group.add(halo(0xff8800, 3.3, 0.95))
-    const p = surface(s, x)
-    if (p) decal(group, pool, 0, -1.02, 0, 1.8, 3.2).rotation.x += p.pitch
+    const p = surface(s, lane)
+    if (p) {
+      const f = p.curve?.frame(s)
+      const spot = decal(group, pool, 0, -1.02, 0, 1.8, 3.2)
+      spot.rotation.set(p.pitch - Math.PI / 2, -(f?.yaw ?? 0), f?.roll ?? 0, 'YZX')
+    }
     return { group, crystal }
   })
   return t => {
@@ -269,8 +374,7 @@ function buildChunk(scene, part, rail) {
   }
 }
 
-// Geometry, textures and materials are shared across every chunk, including restarts.
-// Only Object3Ds and their animation bindings belong to the active window.
+// Straight chunks reuse shared geometry. Curves release their swept geometry on removal.
 export function buildTrack(scene) {
   const active = new Map()
   return (race, t) => {

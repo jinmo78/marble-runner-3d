@@ -94,7 +94,7 @@ export function createWorld(canvas) {
     color: 0x030420, map: glow, transparent: true, depthWrite: false,
   }), 0, 0, 0, 2.3, 2.3)
   const target = new T.Vector3(), lightOffset = new T.Vector3(-8, 16, -6)
-  let theme, preview, clock
+  let theme, preview, clock, lastRespawns = 0
   camera.rotation.order = 'YXZ'
   function background() {
     scene.background?.dispose()
@@ -137,15 +137,17 @@ export function createWorld(canvas) {
     marble.position.copy(p)
     marble.quaternion.copy(race.ball.quaternion)
     light.position.copy(p)
-    const floor = race.surface(-p.z, p.x)
+    const { s, lane, yaw, roll, pitch = 0 } = race.frame
+    const c = Math.cos(yaw), d = Math.sin(yaw)
+    const floor = race.surface(s, lane)
     shade.visible = !!floor
     if (floor) {
-      const y = floor.height(-p.z)
+      const y = floor.height(s) + lane * Math.tan(roll)
       shade.position.set(p.x, y + 0.04, p.z)
-      shade.rotation.x = floor.pitch - Math.PI / 2
+      shade.rotation.set(floor.pitch - Math.PI / 2, -yaw, roll, 'YZX')
       shade.material.opacity = Math.min(1, 0.85 / Math.max(p.y - y, 0.1))
     }
-    key.target.position.set(p.x, p.y, p.z - 7)
+    key.target.position.set(p.x + 7 * d, p.y, p.z - 7 * c)
     key.position.copy(key.target.position).add(lightOffset)
     if (menu) {
       const mobile = camera.aspect < 0.92
@@ -154,10 +156,15 @@ export function createWorld(canvas) {
       camera.position.set(Math.sin(angle) * radius, 2.5 + 0.18 * Math.sin(clock * 0.32), Math.cos(angle) * radius)
       camera.rotation.set(mobile ? -0.33 : -0.215, angle, 0)
     } else {
-      camera.rotation.set(camera.aspect < 1 ? -0.12 : -0.158, 0, 0)
-      target.set(p.x * 0.91, Math.max(-0.3, p.y) + 3.6, p.z + 9)
-      if (race.status === 'ready') camera.position.copy(target)
-      camera.position.lerp(target, 1 - Math.exp(-10 * dt))
+      const snap = race.respawns !== lastRespawns
+      lastRespawns = race.respawns
+      const follow = snap || race.status === 'ready' ? 1 : 1 - Math.exp(-10 * dt)
+      const delta = -yaw - camera.rotation.y
+      const heading = camera.rotation.y + Math.atan2(Math.sin(delta), Math.cos(delta)) * follow
+      const tilt = (camera.aspect < 1 ? -0.12 : -0.158) + pitch * 0.55
+      camera.rotation.set(tilt, heading, 0)
+      target.set(p.x - d * 9 - c * lane * 0.09, Math.max(-0.3, p.y) + 3.6, p.z + c * 9 - d * lane * 0.09)
+      camera.position.lerp(target, follow)
     }
     renderer.render(scene, camera)
   }

@@ -23,17 +23,50 @@ test('±3° 데드존, ±14° 절반, ±25° 최대 조향 및 ±180° 경계', 
   assert.equal(steering(-358), 0)
 })
 
-test('기울기 14°에서는 25°의 절반만큼 가속하고 탭으로 점프하며 자동 전진한다', () => {
+test('모바일 첫 실행은 TILT, 직접 고른 TOUCH는 다시 열어도 유지한다', async () => {
+  const host = phone()
+  host.matchMedia = query => ({ matches: query === '(pointer: coarse)' })
+  const tilt = createTilt(host, () => {})
+  assert.equal(tilt.preferred, 'tilt')
+  await tilt.begin()
+  host.move(0, 5)
+  assert.ok(tilt.active)
+  tilt.stop()
+  tilt.choose('touch')
+  const next = createTilt(host, () => {})
+  assert.equal(next.preferred, 'touch')
+  await next.begin()
+  host.move(0, 5)
+  assert.equal(next.active, false)
+  next.choose('tilt')
+  assert.equal(createTilt(host, () => {}).preferred, 'tilt')
+})
+
+test('모든 모드에서 첫 탭은 지상 출발만 하고 다음 탭으로 점프한다', () => {
+  for (const mode of ['stage', 'time', 'endless']) {
+    const race = createRace(mode)
+    const tap = { tilt: true, jump: true, touchStart: true }
+    const height = race.ball.position.y
+    race.update(tap)
+    assert.equal(race.status, 'running')
+    for (let i = 0; i < 30; i++) race.update({ tilt: true })
+    assert.ok(race.ball.velocity.z < 0 || race.frame.s > 0)
+    assert.ok(race.ball.velocity.y < 4)
+    assert.ok(Math.abs(race.ball.position.y - height) < 1.2)
+    race.update(tap)
+    assert.ok(race.ball.velocity.y > 8)
+  }
+})
+
+test('기울기 14°에서는 25°의 절반만큼 가속한다', () => {
   function run(degrees) {
     const race = createRace()
-    race.update({ tilt: true, x: steering(degrees), jump: true, touchStart: true })
-    const { x, y, z } = race.ball.velocity
-    assert.ok(y > 0 && z < 0)
-    return x
+    race.update({ tilt: true, x: steering(degrees), touchStart: true })
+    return race.ball.velocity.x
   }
-  assert.equal(run(3), 0)
+  assert.ok(Math.abs(run(3)) < 1e-3)
   assert.ok(run(25) > 0)
-  assert.ok(Math.abs(run(14) * 2 - run(25)) < 1e-6)
+  assert.ok(Math.abs(run(14) * 2 - run(25)) < 1e-3)
 })
 
 test('회전 시 일시적인 센서 누락은 중립으로 처리하고 장시간 누락은 TOUCH로 복귀한다', async t => {

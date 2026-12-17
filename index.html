@@ -90,6 +90,11 @@
         </div>
       </section>
       <nav aria-label="게임 설정">
+        <div id="steering" role="group" aria-label="조작 방식">
+          조작
+          <button data-control="tilt">TILT</button>
+          <button data-control="touch">TOUCH</button>
+        </div>
         <button id="install" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
           앱 설치
@@ -102,8 +107,10 @@
         </button>
       </nav>
       <div id="best"></div>
+      <canvas id="minimap" width="132" height="132" hidden aria-label="트랙 미니맵"></canvas>
     </header>
     <div id="pickup" aria-hidden="true">+100</div>
+    <div id="checkpoint" aria-hidden="true">CHECKPOINT</div>
     <div id="progress" hidden><b></b></div>
     <footer>
       <div class="keys">

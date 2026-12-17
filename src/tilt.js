@@ -9,17 +9,20 @@ export function steering(degrees) {
 }
 
 export function createTilt(host, report) {
-  let preferred = false, granted = false
+  let preferred = host.matchMedia?.('(pointer: coarse)').matches ? 'tilt' : 'touch'
+  let granted = false
   let mode = 'touch', generation = 0, timer
   let angle, sample, zero
-  try { preferred = host.localStorage.getItem(preference) === 'tilt' } catch { /* Session only. */ }
+  try { preferred = host.localStorage.getItem(preference) ?? preferred } catch { /* Session only. */ }
+
+  function choose(next) {
+    preferred = next
+    try { host.localStorage.setItem(preference, next) } catch { /* Session only. */ }
+  }
 
   function select(next, message = '') {
     mode = next
-    if (next !== 'checking') {
-      preferred = next === 'tilt'
-      try { host.localStorage.setItem(preference, next) } catch { /* Session only. */ }
-    }
+    if (next !== 'checking') choose(next)
     report(next, message)
   }
 
@@ -87,9 +90,11 @@ export function createTilt(host, report) {
 
   return {
     stop,
+    choose,
+    get preferred() { return preferred },
     begin() {
       stop()
-      if (preferred) return enable()
+      if (preferred === 'tilt') return enable()
       report('touch')
     },
     toggle() {

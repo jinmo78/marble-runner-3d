@@ -1,15 +1,18 @@
-import { tracks } from './course.js'
+import { timeTracks } from './course.js'
 import { best } from './records.js'
 import { backdrop } from './skyline.js'
 import { createTilt } from './tilt.js'
+import { createMinimap } from './minimap.js'
+import { routeOutline } from './spline.js'
 
 const $ = selector => document.querySelector(selector)
 const score = $('#score'), time = $('#time'), speed = $('#speed')
 const progress = $('#progress'), fill = $('#progress b')
+const minimap = createMinimap($('#minimap'))
 const dialog = $('dialog')
 const sound = $('#sound')
 const hint = $('#touch-hint')
-let audio, muted = false, count = 0, record
+let audio, muted = false, count = 0, record, respawns = 0
 
 if (import.meta.env.MODE === 'pages') {
   const install = $('#install')
@@ -49,21 +52,77 @@ function formatTime(seconds) {
 }
 
 const bestTime = value => value ? formatTime(value) : '--:--.--'
-const number = i => `TRACK 0${i + 1}`
+const number = (i, mode = 'time') => `TRACK 0${mode === 'time' || i < 5 ? i + 1 : i + 2}`
+const stars = n => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n))
+const cardCaption = (index, track) => {
+  if (index < 5) return number(index)
+  const laps = track.laps ?? 1
+  return `${number(index)} · ${laps} LAP${laps > 1 ? 'S' : ''}`
+}
+
+function drawCardRoute(ctx, index, color) {
+  // Top-down (X right, -Z up) from the live Catmull-Rom samples — not a doodle.
+  const { points, loop } = routeOutline(index, 2)
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+  for (const [x, z] of points) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z)
+  }
+  const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2
+  const span = Math.max(maxX - minX, maxZ - minZ, 1)
+  const scale = 200 / span
+  const to = (x, z) => [(x - midX) * scale, -(z - midZ) * scale]
+  const hex = `#${color.toString(16).padStart(6, '0')}`
+  ctx.save()
+  ctx.fillStyle = '#060e2b88'
+  ctx.fillRect(0, 0, 480, 320)
+  ctx.translate(240, 168)
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  points.forEach(([x, z], i) => {
+    const [px, pz] = to(x, z)
+    i ? ctx.lineTo(px, pz) : ctx.moveTo(px, pz)
+  })
+  if (loop) ctx.closePath()
+  ctx.strokeStyle = '#0a1028'
+  ctx.lineWidth = 14
+  ctx.stroke()
+  ctx.shadowColor = hex
+  ctx.shadowBlur = 14
+  ctx.strokeStyle = hex
+  ctx.lineWidth = 7
+  ctx.stroke()
+  const [sx, sz] = to(points[0][0], points[0][1])
+  const [ex, ez] = to(points[Math.min(4, points.length - 1)][0], points[Math.min(4, points.length - 1)][1])
+  const ang = Math.atan2(ez - sz, ex - sx)
+  ctx.shadowBlur = 0
+  ctx.translate(sx, sz)
+  ctx.rotate(ang)
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(-4, -9, 8, 18)
+  ctx.restore()
+}
 
 function trackCards() {
   const cards = $('#cards')
-  tracks.forEach((track, index) => {
+  timeTracks.forEach((track, index) => {
     let button = cards.children[index]
     if (!button) {
       button = document.createElement('button')
       button.dataset.track = index
       button.innerHTML = `<canvas width="480" height="320"></canvas>
-        <span><small>${number(index)}</small>${track.label}</span>
+        <span><small></small>${track.label}<em class="stars"></em></span>
         <span>BEST TIME <b></b></span><span>TOP SCORE <b></b></span>`
-      button.querySelector('canvas').getContext('2d').drawImage(backdrop(1.5, index), 0, 0, 480, 320)
+      button.classList.toggle('circuit', !!track.laps)
       cards.append(button)
     }
+    button.querySelector('small').textContent = cardCaption(index, track)
+    button.querySelector('.stars').textContent = stars(track.stars ?? 1)
+    const ctx = button.querySelector('canvas').getContext('2d')
+    ctx.clearRect(0, 0, 480, 320)
+    ctx.drawImage(backdrop(1.5, index % 5), 0, 0, 480, 320)
+    drawCardRoute(ctx, index, track.rail)
     const [time, score] = button.querySelectorAll('b')
     const current = best(index)
     time.textContent = bestTime(current.time)
@@ -76,18 +135,21 @@ export function showScreen(screen, race) {
   $('#home').hidden = screen !== 'title'
   $('#select').hidden = screen !== 'select'
   progress.hidden = true
-  count = 0
+  count = respawns = 0
   $('#pickup').getAnimations().forEach(a => a.cancel())
+  $('#checkpoint').getAnimations().forEach(a => a.cancel())
   if (screen === 'select') trackCards()
   if (screen !== 'play') {
+    minimap.hide()
     const distance = best('endless').distance
     $('#longest').textContent = distance ? `무한 주행 · 최고 거리 ${distance} m` : '무한 주행 · 최고 거리 도전'
     return
   }
   record = best(race.endless ? 'endless' : race.index)
-  $('.track-name b').textContent = race.endless ? 'ENDLESS' : number(race.index)
+  $('.track-name b').textContent = race.endless ? 'ENDLESS' : number(race.index, race.mode)
   $('.track-name span').textContent = race.endless ? 'INFINITE RUN' : race.track.name
   $('#metric').textContent = race.endless ? 'DISTANCE' : 'TIME'
+  minimap.show(race)
   showStats(race)
 }
 
@@ -107,8 +169,23 @@ export function showStats(race) {
   hint.hidden = race.status !== 'ready'
   progress.hidden = race.endless || race.status === 'ready'
   if (!progress.hidden) fill.style.width = `${Math.min(1, race.distance / race.goal) * 100}%`
+  if (race.respawns > respawns) {
+    respawns = race.respawns
+    play([520, 780])
+    $('#checkpoint').animate([
+      { opacity: 1, transform: 'translate(-50%, 0)' },
+      { opacity: 0, transform: 'translate(-50%, -56px)' },
+    ], { duration: 900 })
+  }
   let info = ''
-  if (race.mode === 'time') info = `BEST TIME  ${bestTime(record.time)}    /    TOP SCORE  ${record.score || '—'}`
+  if (race.mode === 'time') {
+    info = `BEST TIME  ${bestTime(record.time)}    /    TOP SCORE  ${record.score || '—'}`
+    if (race.track.laps) {
+      const label = `LAP ${race.lap}/${race.track.laps}`
+      if ($('#metric').textContent !== label) $('#metric').textContent = label
+      if (race.lapTimes.length) info += `\nLAP 1   ${formatTime(race.lapTimes[0])}`
+    }
+  }
   if (race.endless) info = `BEST  ${Math.max(record.distance, race.distance)} m`
   if (race.status === 'ready') {
     if (race.endless && !matchMedia('(pointer: coarse)').matches) info += '    ·    이동하면 자동 전진'
@@ -116,6 +193,8 @@ export function showStats(race) {
     if (race.track.gravity) info += '    ·    저중력'
   }
   if ($('#best').textContent !== info) $('#best').textContent = info
+  if (race.endless) minimap.show(race)
+  else minimap.draw(race)
 }
 
 export function showMenu(state, race) {
@@ -129,7 +208,18 @@ export function showMenu(state, race) {
   if (!paused) play(won ? [523, 659, 784, 1047, 1319] : [330, 247, 165, 110])
   $('#stage').textContent = race.endless ? 'ENDLESS MODE' : `${number(race.index)}  ·  ${race.track.label}`
   $('#title').textContent = paused ? 'PAUSED' : clear ? 'ALL CLEAR!' : won ? 'GOAL!' : 'GAME OVER'
-  let result = `점수 ${race.score}  ·  코어 ${race.collected}${race.endless ? '' : '/' + race.chunks[0].cores.length}\n기록 ${formatTime(race.time)}`
+  const total = race.chunks[0].cores.length * (race.track.laps ?? 1)
+  let result = `점수 ${race.score}  ·  코어 ${race.collected}${race.endless ? '' : '/' + total}`
+  result += `\n${race.track.laps ? '총기록' : '기록'} ${formatTime(race.time)}`
+  if (race.track.laps) {
+    const [first, second] = race.lapTimes
+    if (first) result += `\nLAP 1  ${formatTime(first)}`
+    if (second) {
+      const diff = Math.round(second * 100) - Math.round(first * 100)
+      const change = diff === 0 ? '동일 기록' : `${(Math.abs(diff) / 100).toFixed(2)}초 ${diff < 0 ? '단축' : '느림'}`
+      result += `    LAP 2  ${formatTime(second)}\n2랩 ${change}`
+    } else result += `\nLAP ${race.lap}/${race.track.laps}`
+  }
   if (race.endless) result += `\n거리 ${race.distance} m  ·  최고 ${best('endless').distance} m`
   if (race.mode === 'time') {
     const current = best(race.index)
@@ -200,13 +290,26 @@ export function controls({ enter, start, pause, restart, escape, action }) {
     control.setAttribute('aria-pressed', String(active))
     $('#control-info').textContent = message || (mode === 'checking' ? '센서 확인 중…' :
       active ? '좌우로 기울여 조향 · 화면 탭으로 점프' : '기울기 조작을 켜려면 위 버튼을 누르세요.')
-    $('#jump').hidden = active
-    hint.firstChild.nodeValue = active ? '화면을 탭해 출발 · 점프' : '화면을 터치해 출발'
-    hint.querySelector('span').textContent = active ? '좌우 기울기로 조향' : '좌우로 조향 · 아래로 제동'
+    $('#jump').hidden = mode !== 'touch'
+    hint.firstChild.nodeValue = mode === 'checking' ? '기울기 센서 확인 중…' : '화면을 탭해 출발'
+    hint.querySelector('span').textContent = mode === 'checking' ? '' :
+      active ? '좌우로 기울여 조향 · 출발 후 탭하면 점프' : '좌우로 조향 · 아래로 제동'
     clearTimeout(noticeTimer)
     notice.textContent = dialog.open ? '' : message
     if (notice.textContent) noticeTimer = setTimeout(() => { notice.textContent = '' }, 4000)
   })
+  const choices = document.querySelectorAll('[data-control]')
+  function showChoice() {
+    for (const button of choices) {
+      button.setAttribute('aria-pressed', String(button.dataset.control === tilt.preferred))
+    }
+  }
+  for (const button of choices) {
+    button.onclick = () => {
+      tilt.choose(button.dataset.control)
+      showChoice()
+    }
+  }
   control.onclick = () => tilt.toggle()
   canvas.onpointerdown = event => {
     if (drag || dialog.open || document.body.dataset.screen !== 'play') return
@@ -269,6 +372,7 @@ export function controls({ enter, start, pause, restart, escape, action }) {
     resume() { tilt.center() },
     stop() {
       tilt.stop()
+      showChoice()
       clearTimeout(noticeTimer)
       notice.textContent = ''
     },
