@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === 'pages' ? [VitePWA({
     registerType: 'autoUpdate',
     injectRegister: 'script-defer',
+    includeAssets: ['apple-touch-icon.png', 'favicon-32x32.png'],
     manifest: {
       id: './',
       name: 'Marble Runner',
@@ -19,9 +20,8 @@ export default defineConfig(({ mode }) => ({
       theme_color: '#070621',
       background_color: '#070621',
       icons: [
-        { src: 'marble-192.png', sizes: '192x192', type: 'image/png' },
-        { src: 'marble-512.png', sizes: '512x512', type: 'image/png' },
-        { src: 'marble-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+        { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
       ],
     },
     workbox: {
